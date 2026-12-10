@@ -1,0 +1,114 @@
+name: CI-CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  REGISTRY: ghcr.io
+  OWNER: manohar1805        # must be lowercase for ghcr.io
+
+jobs:
+  # 1. run the tests on every push and every pull request
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-serve.txt -r requirements-agent.txt pytest
+      - run: pytest -q
+
+  # 2. build both images and push them to GitHub Container Registry (main branch only)
+  build-and-push:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build + push churn-api
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.OWNER }}/churn-api:${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ env.OWNER }}/churn-api:latest
+          cache-from: type=gha,scope=churn-api
+          cache-to: type=gha,mode=max,scope=churn-api
+      - name: Build + push churn-agent
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: agentic/Dockerfile
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.OWNER }}/churn-agent:${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ env.OWNER }}/churn-agent:latest
+          cache-from: type=gha,scope=churn-agent
+          cache-to: type=gha,mode=max,scope=churn-agent
+
+  # 3. deploy to the server over SSH (skipped until the SSH_* secrets exist)
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    env:
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.SSH_HOST != ''
+
+      - name: Copy compose file + seed inputs to the server
+        if: env.SSH_HOST != ''
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          source: "docker-compose.yml,agentic,data/churn_raw.csv,n8n"
+          target: "~/churn_ci_cd"
+          overwrite: true
+
+      - name: Write .env from secrets and start the stack
+        if: env.SSH_HOST != ''
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+          TAG: ${{ github.sha }}
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          envs: NVIDIA_API_KEY,OPENROUTER_API_KEY,GHCR_TOKEN,GHCR_USER,TAG
+          script: |
+            set -e
+            cd ~/churn_ci_cd
+            umask 077
+            printf 'NVIDIA_API_KEY=%s\nOPENROUTER_API_KEY=%s\nTAG=%s\n' \
+              "$NVIDIA_API_KEY" "$OPENROUTER_API_KEY" "$TAG" > .env
+            echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+            # seed the agent database once (first deploy only)
+            if [ ! -f data/agent.db ]; then
+              docker run --rm -v "$PWD":/work -w /work python:3.12-slim \
+                sh -c "pip install -q pandas && python -m agentic.seed"
+            fi
+            docker compose pull
+            docker compose up -d --remove-orphans
+            docker image prune -f
+            docker compose ps

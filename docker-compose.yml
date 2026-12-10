@@ -1,11 +1,12 @@
-# One command brings up the churn model API and the agent API, wired together:
-#     docker compose up -d --build
-# Prerequisites: stop any `uvicorn` you started by hand on port 8000, and run `python -m agentic.seed` once
-# (creates data/agent.db, which is mounted into the agent container).
+# Brings up the whole stack: churn model API + agent API + n8n.
+#   local:   docker compose up -d --build
+#   server:  TAG=<commit-sha> docker compose pull && docker compose up -d     (done by .github/workflows/deploy.yml)
+# Secrets come from a .env file next to this file (never committed; the pipeline writes it on the server).
+# Local prerequisite: run `python -m agentic.seed` once (creates data/agent.db, mounted into the agent container).
 services:
-  churn-api:                      # the ML model service you already built (root Dockerfile)
+  churn-api:                      # the ML model service (root Dockerfile)
     build: .
-    image: churn-api:1.0
+    image: ghcr.io/manohar1805/churn-api:${TAG:-latest}
     restart: unless-stopped
     ports: ["8000:8000"]
 
@@ -13,17 +14,35 @@ services:
     build:
       context: .
       dockerfile: agentic/Dockerfile
-    image: churn-agent:1.0
+    image: ghcr.io/manohar1805/churn-agent:${TAG:-latest}
     restart: unless-stopped
     ports: ["8100:8100"]
     environment:
       CHURN_API_URL: http://churn-api:8000          # service name on the compose network
-      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}           # from your shell or a .env file; NEVER hardcode
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}           # from .env; NEVER hardcode
       LLM_MODEL: ${LLM_MODEL:-nvidia/nemotron-3.5-lightning-30b-a3b}
       AGENT_LLM: ${AGENT_LLM:-}                     # set to "demo" to run with no API key
     volumes:
       - ./data:/data                                # agent.db lives here
-      - ./agentic/traces:/srv/agentic/traces        # run traces, readable on your host
+      - ./agentic/traces:/srv/agentic/traces        # run traces, readable on the host
     depends_on:
       churn-api:
         condition: service_healthy
+
+  n8n:                            # workflow automation; calls churn-api and the LLM
+    image: n8nio/n8n:latest
+    restart: unless-stopped
+    ports: ["5678:5678"]
+    environment:
+      N8N_HOST: ${N8N_HOST:-localhost}
+      WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://localhost:5678/}
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"         # lets workflows read {{ $env.NVIDIA_API_KEY }}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    volumes:
+      - n8n-data:/home/node/.n8n                    # keeps workflows + credentials across redeploys
+    depends_on:
+      - churn-api
+
+volumes:
+  n8n-data:
