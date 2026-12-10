@@ -1,0 +1,29 @@
+# One command brings up the churn model API and the agent API, wired together:
+#     docker compose up -d --build
+# Prerequisites: stop any `uvicorn` you started by hand on port 8000, and run `python -m agentic.seed` once
+# (creates data/agent.db, which is mounted into the agent container).
+services:
+  churn-api:                      # the ML model service you already built (root Dockerfile)
+    build: .
+    image: churn-api:1.0
+    restart: unless-stopped
+    ports: ["8000:8000"]
+
+  agent-api:                      # the agent: tools + RAG + guardrails + human approval
+    build:
+      context: .
+      dockerfile: agentic/Dockerfile
+    image: churn-agent:1.0
+    restart: unless-stopped
+    ports: ["8100:8100"]
+    environment:
+      CHURN_API_URL: http://churn-api:8000          # service name on the compose network
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}           # from your shell or a .env file; NEVER hardcode
+      LLM_MODEL: ${LLM_MODEL:-nvidia/nemotron-3.5-lightning-30b-a3b}
+      AGENT_LLM: ${AGENT_LLM:-}                     # set to "demo" to run with no API key
+    volumes:
+      - ./data:/data                                # agent.db lives here
+      - ./agentic/traces:/srv/agentic/traces        # run traces, readable on your host
+    depends_on:
+      churn-api:
+        condition: service_healthy

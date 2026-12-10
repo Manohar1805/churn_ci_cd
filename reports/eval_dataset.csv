@@ -1,0 +1,31 @@
+signup_date,age,gender,city,contract,internet_service,payment_method,tenure_months,monthly_charges,total_charges,num_support_calls,late_payments,data_usage_gb,last_login_days,tech_support,referred,churned
+2024-07-17,18.0,Male,city_12,Month-to-month,Fiber,Electronic check,5,81.57,416.1,6,1,9.3,3.0,No,0,1
+2022-09-08,50.0,Female,city_24,Month-to-month,Fiber,Electronic check,28,87.82,2498.97,3,3,3.69,11.0,No,0,0
+2024-07-28,34.0,Male,city_26,Month-to-month,Fiber,Electronic check,5,97.05,485.52,2,4,39.64,7.0,Yes,0,1
+2024-05-11,42.0,Female,city_11,Month-to-month,Fiber,Electronic check,7,72.78,496.04,0,3,6.22,13.0,Yes,0,1
+2023-02-24,40.0,Male,city_24,Month-to-month,DSL,Mailed check,22,54.45,1206.73,2,0,26.14,5.0,No,0,1
+2024-08-17,36.0,Female,city_08,Month-to-month,Fiber,Bank transfer,4,84.9,338.87,3,0,33.49,26.0,Yes,0,1
+2023-11-13,24.0,Male,city_36,One year,Fiber,Electronic check,13,80.29,1028.2,1,2,7.95,6.0,No,0,0
+2019-09-27,26.0,Male,city_14,Two year,DSL,Bank transfer,64,59.9,,1,0,15.51,8.0,No,0,0
+2019-02-01,55.0,Female,city_49,Month-to-month,Fiber,Electronic check,72,78.63,5571.66,4,1,10.88,22.0,No,0,0
+2024-02-06,27.0,Female,city_02,One year,Fiber,Electronic check,11,81.3,888.72,2,1,80.65,7.0,No,0,0
+2023-04-19,53.0,Female,city_08,Month-to-month,DSL,Credit card,20,51.89,1071.21,3,1,39.6,6.0,No,1,1
+2023-11-01,36.0,Male,city_44,One year,DSL,Credit card,14,63.73,864.18,0,0,31.62,4.0,Yes,0,1
+2022-02-09,36.0,Male,city_07,Two year,Fiber,Electronic check,35,91.55,3255.76,2,0,50.72,1.0,No,0,0
+2021-01-11,28.0,Female,city_37,Month-to-month,Fiber,Bank transfer,48,78.83,3666.67,0,0,8.04,11.0,No,0,1
+2022-12-26,48.0,Male,city_36,Month-to-month,DSL,Electronic check,24,49.64,1253.64,2,1,17.51,15.0,Yes,0,0
+2023-10-20,62.0,Female,city_34,Month-to-month,Fiber,Electronic check,14,72.26,995.9,3,0,19.7,17.0,No,0,1
+2022-02-20,33.0,Male,city_30,Two year,DSL,Bank transfer,34,57.13,2033.93,1,2,8.19,26.0,Yes,0,0
+2019-01-06,65.0,Female,city_08,Two year,Fiber,Bank transfer,72,80.37,5639.87,3,0,16.88,10.0,No,1,0
+2022-06-12,28.0,Female,city_16,Month-to-month,Fiber,Mailed check,31,76.86,2414.06,1,0,20.25,4.0,No,0,1
+2021-12-02,30.0,Male,city_30,Month-to-month,Fiber,Bank transfer,37,65.7,2392.43,1,0,6.77,15.0,No,1,0
+2024-05-09,,Male,city_14,Month-to-month,DSL,Credit card,7,53.84,377.58,1,0,4.9,28.0,No,0,1
+2021-07-06,53.0,Female,city_05,Month-to-month,Fiber,Bank transfer,42,63.22,2691.21,1,1,47.02,11.0,No,0,1
+2023-06-15,34.0,Female,city_14,Month-to-month,Fiber,Mailed check,18,87.56,1586.36,1,2,21.49,11.0,Yes,0,1
+2023-05-16,,Male,city_02,Month-to-month,Fiber,Bank transfer,19,90.94,1676.54,3,0,11.92,4.0,No,0,0
+2020-10-10,27.0,Female,city_27,Two year,DSL,Bank transfer,51,58.34,2973.15,0,0,33.89,3.0,No,0,0
+2023-04-23,48.0,Male,city_42,One year,Fiber,Electronic check,20,85.25,1686.48,3,2,18.7,32.0,Yes,1,1
+2022-06-17,53.0,Male,city_03,Month-to-month,Fiber,Mailed check,30,70.58,2247.35,1,1,20.49,2.0,No,0,0
+2020-07-23,56.0,Female,city_22,One year,Fiber,Credit card,54,78.43,4148.16,3,0,14.11,5.0,Yes,0,0
+2024-03-31,34.0,Male,city_49,Month-to-month,Fiber,Credit card,9,91.77,812.09,2,1,7.8,15.0,Yes,0,1
+2022-07-06,40.0,Male,city_48,Two year,DSL,Electronic check,30,55.12,1630.58,0,2,8.97,18.0,No,1,0

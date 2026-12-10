@@ -1,0 +1,33 @@
+[project]
+name = "churn-ml-practice"
+version = "0.1.0"
+description = "End-to-end ML practice: preprocessing, modelling, FastAPI deployment"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy",
+    "pandas",
+    "scipy",
+    "scikit-learn",
+    "matplotlib",
+    "joblib",
+    "fastapi",
+    "uvicorn",
+    "pydantic",
+]
+
+[dependency-groups]
+dev = [
+    "httpx",
+    "pytest",
+    "mlflow",
+    "ipykernel",
+    "nbformat",
+    "nbclient",
+    "nbconvert",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

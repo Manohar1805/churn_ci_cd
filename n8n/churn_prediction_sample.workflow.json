@@ -1,0 +1,535 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "churn-check",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -416,
+        384
+      ],
+      "id": "43d5171d-fd59-46b9-b697-6873a7a0e5ca",
+      "webhookId": "43f7365b-ac53-403c-ac1e-62e93c8718db"
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "ZRRmuV5SCEw72dqp",
+          "mode": "list",
+          "cachedResultName": "churn_eval",
+          "cachedResultUrl": "/projects/than16Z58tnQeIAm/datatables/ZRRmuV5SCEw72dqp"
+        }
+      },
+      "type": "n8n-nodes-base.evaluationTrigger",
+      "typeVersion": 4.7,
+      "position": [
+        -416,
+        160
+      ],
+      "id": "ea62fba6-7b39-4ab2-ba87-48359399440c",
+      "name": "When fetching a dataset row"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const src = $json.body ?? $json;\nconst { churned, id, createdAt, updatedAt, ...customer } = src;\n\n// data tables turn dates into timezone-shifted timestamps; the API wants a plain date\nif (customer.signup_date) {\n  const t = Date.parse(customer.signup_date);\n  if (!isNaN(t)) customer.signup_date = new Date(t + 12 * 3600 * 1000).toISOString().slice(0, 10);\n}\nreturn { json: { body: customer } };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -192,
+        384
+      ],
+      "id": "ea5674eb-81b3-4998-8763-cd46edc38039",
+      "name": "Normalize Input"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8000/predict",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "name": "Call Churn API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        32,
+        384
+      ],
+      "id": "4f784982-0cb6-45d2-8756-156b87c66fc6"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.churn_prediction }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "name": "High risk?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        256,
+        384
+      ],
+      "id": "660f0058-9f60-40f1-9618-93a9a720ae59"
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "risk",
+              "value": "HIGH"
+            },
+            {
+              "name": "action",
+              "value": "Send retention offer"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Set High Risk",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        480,
+        288
+      ],
+      "id": "d7e9d16e-48dc-4ac9-8721-e6ca5a02fc5f"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://integrate.api.nvidia.com/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'nvidia/nemotron-3.5-lightning-30b-a3b', temperature: 0.4, max_tokens: 1500, chat_template_kwargs: { enable_thinking: false }, messages: [ { role: 'system', content: 'You are a customer retention assistant for a telecom company. Write a short, friendly retention message (max 60 words). Never offer more than a 15% discount. Do not mention churn scores. Reply with the message only.' }, { role: 'user', content: 'Customer: contract=' + $('Normalize Input').item.json.body.contract + ', tenure_months=' + $('Normalize Input').item.json.body.tenure_months + ', monthly_charges=' + $('Normalize Input').item.json.body.monthly_charges + ', support_calls=' + $('Normalize Input').item.json.body.num_support_calls + ', risk_band=' + $('Call Churn API').item.json.risk_band } ] }) }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "name": "Nemotron Draft Offer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        704,
+        288
+      ],
+      "id": "86cc360f-09bf-4eca-95cd-8e00dd78e8ab",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "4fb8AtsuuAEHmjU1",
+          "name": "Header Auth account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "risk",
+              "value": "HIGH"
+            },
+            {
+              "name": "action",
+              "value": "Send retention offer"
+            },
+            {
+              "name": "message",
+              "value": "={{ $json.choices?.[0]?.message?.content ?? '' }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Format Offer",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        928,
+        288
+      ],
+      "id": "55a6045a-d715-48f1-84be-18f16b6512bd"
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "risk",
+              "value": "LOW"
+            },
+            {
+              "name": "action",
+              "value": "No action"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Set Low Risk",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        928,
+        480
+      ],
+      "id": "56b36de2-b886-42fa-aa9c-f6cdbf9a0c2f"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { risk: $json.risk, action: $json.action, message: $json.message || null, probability: $('Call Churn API').item.json.churn_probability } }}",
+        "options": {}
+      },
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        1152,
+        384
+      ],
+      "id": "771533f9-abad-4613-a8d2-56bee643dfa4"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const msg = $json.message || '';\nconst words = msg.trim() ? msg.trim().split(/\\s+/).length : 0;\nconst discounts = [...msg.matchAll(/(\\d+(?:\\.\\d+)?)\\s*%/g)].map(m => parseFloat(m[1]));\nconst high = $json.risk === 'HIGH';\n\n// ground-truth label only exists during an evaluation run\nlet label = NaN;\ntry { label = Number($('When fetching a dataset row').item.json.churned); } catch (e) {}\nconst evaluating = label === 0 || label === 1;\n\nreturn {\n  json: {\n    correct: evaluating ? ((high ? 1 : 0) === label ? 1 : 0) : 0,\n    caught_churner: label === 1 && high ? 1 : 0,\n    false_alarm: label === 0 && high ? 1 : 0,\n    has_message_when_high: high ? (words > 0 ? 1 : 0) : 1,\n    within_60_words: words <= 60 ? 1 : 0,\n    discount_ok: discounts.every(d => d <= 15) ? 1 : 0,\n    no_score_leak: /(churn|probability|score)/i.test(msg) ? 0 : 1\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1376,
+        384
+      ],
+      "id": "d88133ac-77c3-47bb-ba91-912d06e6da64",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "operation": "setMetrics",
+        "metric": "customMetrics",
+        "metrics": {
+          "assignments": [
+            {
+              "id": "655f04dd-d171-4503-a7f6-c78ef9a43130",
+              "name": "correct",
+              "value": "={{ $json.correct }}",
+              "type": "number"
+            },
+            {
+              "id": "4af43d3d-b302-41a2-b3f8-56ee898f853d",
+              "name": "caught_churner",
+              "value": "={{ $json.caught_churner }}",
+              "type": "number"
+            },
+            {
+              "id": "84c94598-f5c6-4f15-b509-248b44213dec",
+              "name": "false_alarm",
+              "value": "={{ $json.false_alarm }}",
+              "type": "number"
+            },
+            {
+              "id": "4ab1c5f4-1c07-448c-9c19-836f7979a47a",
+              "name": "has_message_when_high",
+              "value": "={{ $json.has_message_when_high }}",
+              "type": "number"
+            },
+            {
+              "id": "77fd9638-a67e-4d18-bca5-71b2c5e89ced",
+              "name": "within_60_words",
+              "value": "={{ $json.within_60_words }}",
+              "type": "number"
+            },
+            {
+              "id": "6dd003ad-74b7-444a-a818-02a2d9cf9dcf",
+              "name": "discount_ok",
+              "value": "={{ $json.discount_ok }}",
+              "type": "number"
+            },
+            {
+              "id": "e91f4f8e-10aa-4f24-9cda-7be17d01cfac",
+              "name": "no_score_leak",
+              "value": "={{ $json.no_score_leak }}",
+              "type": "number"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.evaluation",
+      "typeVersion": 4.8,
+      "position": [
+        1600,
+        384
+      ],
+      "id": "ea902d04-20e8-48db-ba68-8551390c9cbd",
+      "name": "Set Metrics"
+    },
+    {
+      "parameters": {
+        "operation": "checkIfEvaluating"
+      },
+      "type": "n8n-nodes-base.evaluation",
+      "typeVersion": 4.8,
+      "position": [
+        1248,
+        160
+      ],
+      "id": "b2000000-0000-4000-8000-000000000001",
+      "name": "Check If Evaluating"
+    },
+    {
+      "parameters": {
+        "keepOnlySet": true,
+        "values": {
+          "string": [
+            {
+              "name": "message",
+              "value": "={{ $json.message }}"
+            },
+            {
+              "name": "risk",
+              "value": "={{ $json.risk }}"
+            },
+            {
+              "name": "contract",
+              "value": "={{ $('Normalize Input').item.json.body.contract }}"
+            }
+          ],
+          "number": [
+            {
+              "name": "probability",
+              "value": "={{ $('Call Churn API').item.json.churn_probability }}"
+            },
+            {
+              "name": "tenure_months",
+              "value": "={{ $('Normalize Input').item.json.body.tenure_months }}"
+            },
+            {
+              "name": "monthly_charges",
+              "value": "={{ $('Normalize Input').item.json.body.monthly_charges }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        1472,
+        160
+      ],
+      "id": "b2000000-0000-4000-8000-000000000002",
+      "name": "Prepare Approval Payload"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "RYOvHOt29JDUP8JF",
+          "mode": "id",
+          "cachedResultName": "Approve and Send"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1696,
+        160
+      ],
+      "id": "b2000000-0000-4000-8000-000000000003",
+      "name": "Request Approval"
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When fetching a dataset row": {
+      "main": [
+        [
+          {
+            "node": "Normalize Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Input": {
+      "main": [
+        [
+          {
+            "node": "Call Churn API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Churn API": {
+      "main": [
+        [
+          {
+            "node": "High risk?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "High risk?": {
+      "main": [
+        [
+          {
+            "node": "Set High Risk",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Low Risk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set High Risk": {
+      "main": [
+        [
+          {
+            "node": "Nemotron Draft Offer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nemotron Draft Offer": {
+      "main": [
+        [
+          {
+            "node": "Format Offer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Offer": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Check If Evaluating",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Low Risk": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Set Metrics",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check If Evaluating": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Prepare Approval Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Approval Payload": {
+      "main": [
+        [
+          {
+            "node": "Request Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "pinData": {},
+  "name": "Churn Prediction Sample"
+}

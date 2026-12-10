@@ -1,0 +1,173 @@
+{
+  "name": "Approve and Send",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "name": "When called by another workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "a1000000-0000-4000-8000-000000000001"
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendAndWait",
+        "sendTo": "cvmanohara@gmail.com",
+        "subject": "=Approve retention offer ({{ $json.risk ?? 'HIGH' }} risk)",
+        "message": "=A retention offer was drafted by the churn workflow.\n\nContract: {{ $json.contract ?? 'n/a' }}\nTenure (months): {{ $json.tenure_months ?? 'n/a' }}\nMonthly charges: {{ $json.monthly_charges ?? 'n/a' }}\nChurn probability: {{ $json.probability ?? 'n/a' }}\n\nDraft message:\n{{ $json.message }}\n\nApprove to send this offer, or decline.",
+        "responseType": "approval",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double",
+            "approveLabel": "Send offer",
+            "disapproveLabel": "Decline"
+          }
+        },
+        "options": {}
+      },
+      "name": "Ask Approver (Gmail)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        240,
+        0
+      ],
+      "id": "a1000000-0000-4000-8000-000000000002"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.data.approved }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "name": "Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        480,
+        0
+      ],
+      "id": "a1000000-0000-4000-8000-000000000003"
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "status",
+              "value": "approved"
+            },
+            {
+              "name": "note",
+              "value": "Approved by a human. Sending is simulated: replace this node with a real email/CRM step."
+            },
+            {
+              "name": "offer_message",
+              "value": "={{ $('When called by another workflow').item.json.message }}"
+            },
+            {
+              "name": "decided_at",
+              "value": "={{ $json.data.respondedAt }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Mark Approved",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        720,
+        -96
+      ],
+      "id": "a1000000-0000-4000-8000-000000000004"
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "status",
+              "value": "declined"
+            },
+            {
+              "name": "note",
+              "value": "Declined by a human. Nothing was sent."
+            },
+            {
+              "name": "decided_at",
+              "value": "={{ $json.data.respondedAt }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Mark Declined",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        720,
+        96
+      ],
+      "id": "a1000000-0000-4000-8000-000000000005"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When called by another workflow": {
+      "main": [
+        [
+          {
+            "node": "Ask Approver (Gmail)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Approver (Gmail)": {
+      "main": [
+        [
+          {
+            "node": "Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved?": {
+      "main": [
+        [
+          {
+            "node": "Mark Approved",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Declined",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

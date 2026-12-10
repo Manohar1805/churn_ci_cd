@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+data/
+reports/
+mlruns/
+.pytest_cache/
+tests/
+.venv/
+.env
+agentic/traces/
+agentic/evals/results/

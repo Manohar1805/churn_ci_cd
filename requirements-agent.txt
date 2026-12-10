@@ -1,0 +1,8 @@
+# runtime deps for the agent service (pinned like requirements-serve.txt)
+httpx==0.29.0
+fastapi==0.162.5
+uvicorn==0.54.0
+pydantic==2.14.3
+scikit-learn==1.9.1     # TF-IDF retriever (agentic/rag.py)
+numpy==2.5.4
+scipy==1.18.1

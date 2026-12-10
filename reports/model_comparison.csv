@@ -1,0 +1,5 @@
+model,roc_auc,roc_auc_std,pr_auc
+dummy_prior,0.5,0.0,0.1853
+logreg,0.8055,0.0082,0.4883
+random_forest,0.7899,0.0136,0.4668
+hist_gb,0.7942,0.0105,0.472
