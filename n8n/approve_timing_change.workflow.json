@@ -1,5 +1,5 @@
 {
-  "name": "Approve and Send",
+  "name": "Approve Timing Change",
   "nodes": [
     {
       "parameters": {
@@ -19,13 +19,13 @@
         "resource": "message",
         "operation": "sendAndWait",
         "sendTo": "cvmanohara@gmail.com",
-        "subject": "=Approve retention offer ({{ $json.risk ?? 'HIGH' }} risk)",
-        "message": "=A retention offer was drafted by the churn workflow.\n\nContract: {{ $json.contract ?? 'n/a' }}\nTenure (months): {{ $json.tenure_months ?? 'n/a' }}\nMonthly charges: {{ $json.monthly_charges ?? 'n/a' }}\nChurn probability: {{ $json.probability ?? 'n/a' }}\n\nDraft message:\n{{ $json.message }}\n\nApprove to send this offer, or decline.",
+        "subject": "=Approve signal timing advisory ({{ $json.level ?? 'n/a' }} congestion expected)",
+        "message": "=A congestion advisory was drafted by the forecast workflow.\n\nCamera: {{ $json.cameraid ?? 'n/a' }}\nJunction: {{ $json.junctionid ?? 'n/a' }}\nCurrent congestion index: {{ $json.current_index ?? 'n/a' }}\nForecast next-cycle index: {{ $json.forecast_index ?? 'n/a' }}\n\nDraft note:\n{{ $json.message }}\n\nNote: the forecast is approximate (weak signal). Approve to forward this advisory to the operator log, or decline.",
         "responseType": "approval",
         "approvalOptions": {
           "values": {
             "approvalType": "double",
-            "approveLabel": "Send offer",
+            "approveLabel": "Forward advisory",
             "disapproveLabel": "Decline"
           }
         },
@@ -70,10 +70,10 @@
             },
             {
               "name": "note",
-              "value": "Approved by a human. Sending is simulated: replace this node with a real email/CRM step."
+              "value": "Approved by a human. Forwarding is simulated: replace this node with a real operator-log or signal-controller step."
             },
             {
-              "name": "offer_message",
+              "name": "advisory_message",
               "value": "={{ $('When called by another workflow').item.json.message }}"
             },
             {
@@ -103,7 +103,7 @@
             },
             {
               "name": "note",
-              "value": "Declined by a human. Nothing was sent."
+              "value": "Declined by a human. Nothing was forwarded."
             },
             {
               "name": "decided_at",

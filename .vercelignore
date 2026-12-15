@@ -1,0 +1,11 @@
+data/
+agentic/
+n8n/
+notebooks/
+reports/
+tests/
+.github/
+.venv/
+*.ipynb
+INTERVIEW_GUIDE.md
+.env

@@ -1,0 +1,385 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "congestion-check",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -416,
+        384
+      ],
+      "id": "43d5171d-fd59-46b9-b697-6873a7a0e5ca",
+      "webhookId": "43f7365b-ac53-403c-ac1e-62e93c8718db"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const src = $json.body ?? $json;\n// drop bookkeeping and label-like fields; the forecast API wants only camera observations\nconst { id, createdAt, updatedAt, next_congestionindex, next_delay, next_queue, predicteddelay, predictedqueue, ...obs } = src;\nreturn { json: { body: obs } };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -192,
+        384
+      ],
+      "id": "ea5674eb-81b3-4998-8763-cd46edc38039",
+      "name": "Normalize Input"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://traffic-api:8000/predict",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "name": "Call Traffic API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        32,
+        384
+      ],
+      "id": "4f784982-0cb6-45d2-8756-156b87c66fc6"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.next_congestion_level }}",
+              "operation": "notEqual",
+              "value2": "low"
+            }
+          ]
+        }
+      },
+      "name": "Congestion expected?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        256,
+        384
+      ],
+      "id": "660f0058-9f60-40f1-9618-93a9a720ae59"
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "level",
+              "value": "={{ $json.next_congestion_level }}"
+            },
+            {
+              "name": "action",
+              "value": "Notify operator about expected congestion"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Set Congestion Expected",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        480,
+        288
+      ],
+      "id": "d7e9d16e-48dc-4ac9-8721-e6ca5a02fc5f"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://integrate.api.nvidia.com/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'nvidia/nemotron-3.5-lightning-30b-a3b', temperature: 0.3, max_tokens: 1500, chat_template_kwargs: { enable_thinking: false }, messages: [ { role: 'system', content: 'You are a traffic-signal operations assistant. Write a short advisory note (max 40 words) for a human operator about expected congestion at one camera. Suggest at most a green-time extension of 15 seconds or less, and say it needs operator approval. State that the forecast is approximate. Reply with the note only.' }, { role: 'user', content: 'Camera: ' + $('Normalize Input').item.json.body.cameraid + ', junction=' + $('Normalize Input').item.json.body.junctionid + ', road_class=' + $('Normalize Input').item.json.body.roadclass + ', current_congestion_index=' + $('Normalize Input').item.json.body.congestionindex + ', forecast_next_cycle_index=' + $('Call Traffic API').item.json.next_congestionindex + ', forecast_level=' + $('Call Traffic API').item.json.next_congestion_level } ] }) }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "name": "Nemotron Draft Operator Note",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        704,
+        288
+      ],
+      "id": "86cc360f-09bf-4eca-95cd-8e00dd78e8ab",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "4fb8AtsuuAEHmjU1",
+          "name": "Header Auth account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "level",
+              "value": "={{ $('Call Traffic API').item.json.next_congestion_level }}"
+            },
+            {
+              "name": "action",
+              "value": "Notify operator about expected congestion"
+            },
+            {
+              "name": "message",
+              "value": "={{ $json.choices?.[0]?.message?.content ?? '' }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Format Note",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        928,
+        288
+      ],
+      "id": "55a6045a-d715-48f1-84be-18f16b6512bd"
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "level",
+              "value": "low"
+            },
+            {
+              "name": "action",
+              "value": "No action"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Set Free Flow",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        928,
+        480
+      ],
+      "id": "56b36de2-b886-42fa-aa9c-f6cdbf9a0c2f"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { level: $json.level, action: $json.action, message: $json.message || null, next_congestionindex: $('Call Traffic API').item.json.next_congestionindex, next_delay: $('Call Traffic API').item.json.next_delay, next_queue: $('Call Traffic API').item.json.next_queue } }}",
+        "options": {}
+      },
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        1152,
+        384
+      ],
+      "id": "771533f9-abad-4613-a8d2-56bee643dfa4"
+    },
+    {
+      "parameters": {
+        "keepOnlySet": true,
+        "values": {
+          "string": [
+            {
+              "name": "message",
+              "value": "={{ $json.message }}"
+            },
+            {
+              "name": "level",
+              "value": "={{ $json.level }}"
+            },
+            {
+              "name": "cameraid",
+              "value": "={{ $('Normalize Input').item.json.body.cameraid }}"
+            },
+            {
+              "name": "junctionid",
+              "value": "={{ $('Normalize Input').item.json.body.junctionid }}"
+            }
+          ],
+          "number": [
+            {
+              "name": "current_index",
+              "value": "={{ $('Normalize Input').item.json.body.congestionindex }}"
+            },
+            {
+              "name": "forecast_index",
+              "value": "={{ $('Call Traffic API').item.json.next_congestionindex }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        1472,
+        160
+      ],
+      "id": "b2000000-0000-4000-8000-000000000002",
+      "name": "Prepare Approval Payload"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "RYOvHOt29JDUP8JF",
+          "mode": "id",
+          "cachedResultName": "Approve Timing Change"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        1696,
+        160
+      ],
+      "id": "b2000000-0000-4000-8000-000000000003",
+      "name": "Request Approval"
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Input": {
+      "main": [
+        [
+          {
+            "node": "Call Traffic API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Traffic API": {
+      "main": [
+        [
+          {
+            "node": "Congestion expected?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Congestion expected?": {
+      "main": [
+        [
+          {
+            "node": "Set Congestion Expected",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Free Flow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Congestion Expected": {
+      "main": [
+        [
+          {
+            "node": "Nemotron Draft Operator Note",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nemotron Draft Operator Note": {
+      "main": [
+        [
+          {
+            "node": "Format Note",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Note": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Prepare Approval Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Free Flow": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Approval Payload": {
+      "main": [
+        [
+          {
+            "node": "Request Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "pinData": {},
+  "name": "Congestion Forecast Sample"
+}

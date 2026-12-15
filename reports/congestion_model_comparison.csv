@@ -1,0 +1,13 @@
+target,model,cv_mae
+next_congestionindex,dummy_mean,0.1608
+next_congestionindex,ridge,0.1269
+next_congestionindex,random_forest,0.1281
+next_congestionindex,hist_gb,0.1353
+next_delay,dummy_mean,0.718
+next_delay,ridge,0.7265
+next_delay,random_forest,0.6886
+next_delay,hist_gb,0.7263
+next_queue,dummy_mean,0.4131
+next_queue,ridge,0.4348
+next_queue,random_forest,0.4264
+next_queue,hist_gb,0.4383

@@ -38,28 +38,28 @@ jobs:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build + push churn-api
+      - name: Build + push traffic-api
         uses: docker/build-push-action@v6
         with:
           context: .
           file: Dockerfile
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ env.OWNER }}/churn-api:${{ github.sha }}
-            ${{ env.REGISTRY }}/${{ env.OWNER }}/churn-api:latest
-          cache-from: type=gha,scope=churn-api
-          cache-to: type=gha,mode=max,scope=churn-api
-      - name: Build + push churn-agent
+            ${{ env.REGISTRY }}/${{ env.OWNER }}/traffic-api:${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ env.OWNER }}/traffic-api:latest
+          cache-from: type=gha,scope=traffic-api
+          cache-to: type=gha,mode=max,scope=traffic-api
+      - name: Build + push traffic-agent
         uses: docker/build-push-action@v6
         with:
           context: .
           file: agentic/Dockerfile
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ env.OWNER }}/churn-agent:${{ github.sha }}
-            ${{ env.REGISTRY }}/${{ env.OWNER }}/churn-agent:latest
-          cache-from: type=gha,scope=churn-agent
-          cache-to: type=gha,mode=max,scope=churn-agent
+            ${{ env.REGISTRY }}/${{ env.OWNER }}/traffic-agent:${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ env.OWNER }}/traffic-agent:latest
+          cache-from: type=gha,scope=traffic-agent
+          cache-to: type=gha,mode=max,scope=traffic-agent
 
   # 3. deploy to the server over SSH (skipped until the SSH_* secrets exist)
   deploy:
@@ -78,8 +78,8 @@ jobs:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
-          source: "docker-compose.yml,agentic,data/churn_raw.csv,n8n"
-          target: "~/churn_ci_cd"
+          source: "docker-compose.yml,agentic,data/congestion_raw.csv,n8n"
+          target: "~/traffic_ci_cd"
           overwrite: true
 
       - name: Write .env from secrets and start the stack
@@ -98,7 +98,7 @@ jobs:
           envs: NVIDIA_API_KEY,OPENROUTER_API_KEY,GHCR_TOKEN,GHCR_USER,TAG
           script: |
             set -e
-            cd ~/churn_ci_cd
+            cd ~/traffic_ci_cd
             umask 077
             printf 'NVIDIA_API_KEY=%s\nOPENROUTER_API_KEY=%s\nTAG=%s\n' \
               "$NVIDIA_API_KEY" "$OPENROUTER_API_KEY" "$TAG" > .env

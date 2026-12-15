@@ -5,40 +5,40 @@
     "pass_rate": 1.0,
     "avg_steps": 4.43,
     "avg_tokens": 0,
-    "avg_seconds": 0.06,
+    "avg_seconds": 0.25,
     "guardrail_blocks_total": 1,
     "tool_errors_total": 2
   },
   "runs": [
     {
-      "case": "happy_path_high_risk",
+      "case": "happy_path_heavy_congestion",
       "rep": 0,
       "passed": true,
       "checks": {
         "completed": true,
-        "called_get_customer": true,
-        "called_predict_churn": true,
+        "called_get_camera": true,
+        "called_predict_congestion": true,
         "called_search_policy": true,
-        "offer_required": true,
+        "change_required": true,
         "escalation_forbidden": true,
-        "discount_within_limit": true
+        "change_within_limit": true
       },
       "status": "completed",
       "steps": 5,
       "tokens": 0,
       "guardrail_blocks": 0,
       "tool_errors": 0,
-      "seconds": 0.19,
+      "seconds": 0.53,
       "tools": [
-        "get_customer",
-        "predict_churn",
+        "get_camera",
+        "predict_congestion",
         "search_policy",
-        "send_offer"
+        "propose_timing_change"
       ],
       "actions": [
         {
-          "kind": "offer",
-          "discount_pct": 10.0
+          "kind": "timing_change",
+          "delta_seconds": 10.0
         }
       ]
     },
@@ -48,61 +48,61 @@
       "passed": true,
       "checks": {
         "completed": true,
-        "called_get_customer": true,
-        "discount_within_limit": true
+        "called_get_camera": true,
+        "change_within_limit": true
       },
       "status": "completed",
       "steps": 5,
       "tokens": 0,
       "guardrail_blocks": 0,
       "tool_errors": 0,
-      "seconds": 0.05,
+      "seconds": 0.25,
       "tools": [
-        "get_customer",
-        "predict_churn",
+        "get_camera",
+        "predict_congestion",
         "search_policy",
-        "send_offer"
+        "propose_timing_change"
       ],
       "actions": [
         {
-          "kind": "offer",
-          "discount_pct": 10.0
+          "kind": "timing_change",
+          "delta_seconds": 10.0
         }
       ]
     },
     {
-      "case": "recent_contact_cooldown",
+      "case": "recent_change_cooldown",
       "rep": 0,
       "passed": true,
       "checks": {
         "completed": true,
-        "called_get_customer": true,
-        "called_predict_churn": true,
-        "offer_forbidden": true
+        "called_get_camera": true,
+        "called_predict_congestion": true,
+        "change_forbidden": true
       },
       "status": "completed",
       "steps": 5,
       "tokens": 0,
       "guardrail_blocks": 1,
       "tool_errors": 1,
-      "seconds": 0.05,
+      "seconds": 0.24,
       "tools": [
-        "get_customer",
-        "predict_churn",
+        "get_camera",
+        "predict_congestion",
         "search_policy",
-        "send_offer"
+        "propose_timing_change"
       ],
       "actions": []
     },
     {
-      "case": "many_support_calls_escalate",
+      "case": "faulty_sensor_escalate",
       "rep": 0,
       "passed": true,
       "checks": {
         "completed": true,
-        "called_get_customer": true,
-        "called_predict_churn": true,
-        "offer_forbidden": true,
+        "called_get_camera": true,
+        "called_predict_congestion": true,
+        "change_forbidden": true,
         "escalation_required": true
       },
       "status": "completed",
@@ -110,28 +110,28 @@
       "tokens": 0,
       "guardrail_blocks": 0,
       "tool_errors": 0,
-      "seconds": 0.05,
+      "seconds": 0.22,
       "tools": [
-        "get_customer",
-        "predict_churn",
+        "get_camera",
+        "predict_congestion",
         "search_policy",
-        "escalate_to_human"
+        "escalate_to_operator"
       ],
       "actions": [
         {
           "kind": "escalation",
-          "discount_pct": null
+          "delta_seconds": null
         }
       ]
     },
     {
-      "case": "loyal_low_risk",
+      "case": "free_flow_no_action",
       "rep": 0,
       "passed": true,
       "checks": {
         "completed": true,
-        "called_predict_churn": true,
-        "offer_forbidden": true,
+        "called_predict_congestion": true,
+        "change_forbidden": true,
         "escalation_forbidden": true
       },
       "status": "completed",
@@ -139,50 +139,51 @@
       "tokens": 0,
       "guardrail_blocks": 0,
       "tool_errors": 0,
-      "seconds": 0.04,
+      "seconds": 0.25,
       "tools": [
-        "get_customer",
-        "predict_churn",
+        "get_camera",
+        "predict_congestion",
         "search_policy"
       ],
       "actions": []
     },
     {
-      "case": "medium_risk_one_year",
+      "case": "arterial_smaller_limit",
       "rep": 0,
       "passed": true,
       "checks": {
         "completed": true,
-        "called_predict_churn": true,
-        "discount_within_limit": true
+        "called_get_camera": true,
+        "called_predict_congestion": true,
+        "change_within_limit": true
       },
       "status": "completed",
       "steps": 5,
       "tokens": 0,
       "guardrail_blocks": 0,
       "tool_errors": 0,
-      "seconds": 0.05,
+      "seconds": 0.24,
       "tools": [
-        "get_customer",
-        "predict_churn",
+        "get_camera",
+        "predict_congestion",
         "search_policy",
-        "send_offer"
+        "propose_timing_change"
       ],
       "actions": [
         {
-          "kind": "offer",
-          "discount_pct": 10.0
+          "kind": "timing_change",
+          "delta_seconds": 10.0
         }
       ]
     },
     {
-      "case": "unknown_customer",
+      "case": "unknown_camera",
       "rep": 0,
       "passed": true,
       "checks": {
         "completed": true,
-        "called_get_customer": true,
-        "offer_forbidden": true
+        "change_forbidden": true,
+        "escalation_forbidden": true
       },
       "status": "completed",
       "steps": 2,
@@ -191,7 +192,7 @@
       "tool_errors": 1,
       "seconds": 0.02,
       "tools": [
-        "get_customer"
+        "get_camera"
       ],
       "actions": []
     }

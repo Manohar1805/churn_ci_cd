@@ -1,0 +1,81 @@
+{
+  "targets": [
+    "next_congestionindex",
+    "next_delay",
+    "next_queue"
+  ],
+  "chosen_models": {
+    "next_congestionindex": "ridge",
+    "next_delay": "random_forest",
+    "next_queue": "random_forest"
+  },
+  "features": [
+    "activecycletime",
+    "averagegapdistance",
+    "averageheadwaytime",
+    "averagequeuelength",
+    "averagevehiclespeed",
+    "avgdelaypercycle",
+    "congestionindex",
+    "intensity",
+    "meanoccupancy",
+    "meanqueuepercycle",
+    "occupancy",
+    "vehiclecount",
+    "speedlimit",
+    "totallanenumber",
+    "greentime",
+    "redtime",
+    "signalphaseid",
+    "hour",
+    "dayofweek",
+    "minute_of_day",
+    "roadclass",
+    "junctionid",
+    "currentphaseid"
+  ],
+  "test_metrics": {
+    "next_congestionindex": {
+      "mae": 0.1237,
+      "rmse": 0.1557,
+      "r2": 0.2348,
+      "persistence_baseline": {
+        "mae": 0.1354,
+        "rmse": 0.1746,
+        "r2": 0.0383
+      },
+      "mean_baseline_mae": 0.1479
+    },
+    "next_delay": {
+      "mae": 0.6823,
+      "rmse": 0.8747,
+      "r2": -0.0492,
+      "persistence_baseline": {
+        "mae": 0.7991,
+        "rmse": 1.0411,
+        "r2": -0.4864
+      },
+      "mean_baseline_mae": 0.7593
+    },
+    "next_queue": {
+      "mae": 0.4762,
+      "rmse": 0.5629,
+      "r2": -0.1715,
+      "persistence_baseline": {
+        "mae": 0.559,
+        "rmse": 0.7357,
+        "r2": -1.001
+      },
+      "mean_baseline_mae": 0.4611
+    }
+  },
+  "never_used": [
+    "predicteddelay",
+    "predictedqueue"
+  ],
+  "sklearn": "1.9.1",
+  "python": "3.13.18",
+  "train_rows": 1667,
+  "group_col": "cameraid",
+  "split": "time-ordered 80/20 on dateobserved; targets = next cycle (shift -1 per camera)"
+}

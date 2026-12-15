@@ -1,4 +1,4 @@
-# Agent service image. Build context is the repo root:  docker build -f agentic/Dockerfile -t churn-agent:1.0 .
+# Agent service image. Build context is the repo root:  docker build -f agentic/Dockerfile -t traffic-agent:1.0 .
 FROM python:3.12-slim
 WORKDIR /srv
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1

@@ -2,9 +2,9 @@
 
     uvicorn agentic.api:app --port 8100
 
-POST /agent/run                  {"customer_id": "C900006"}      -> runs the agent, offers go to PENDING approval
+POST /agent/run                  {"camera_id": "CAM-S06"}      -> runs the agent, timing changes go to PENDING approval
 GET  /approvals?status=pending                                    -> what is waiting for a human
-POST /approvals/{id}/decision    {"approve": true, "by": "alice"} -> a human decides; the offer is sent ONLY now
+POST /approvals/{id}/decision    {"approve": true, "by": "alice"} -> a human decides; the change is applied ONLY now
 
 Not included (but required before real use): authentication, rate limiting, per-user audit identity.
 """
@@ -21,13 +21,13 @@ from . import actions, store
 from .approval import AutoApprover, DeferredApprover
 from .config import load_settings
 from .llm import LLMError, make_llm
-from .runner import review_customer
+from .runner import review_camera
 
-app = FastAPI(title="Retention Agent API", version="1.0.0")
+app = FastAPI(title="Traffic Signal Agent API", version="1.0.0")
 
 
 class RunRequest(BaseModel):
-    customer_id: str = Field(min_length=1, max_length=32, pattern=r"^[A-Za-z0-9_-]+$")
+    camera_id: str = Field(min_length=1, max_length=32, pattern=r"^[A-Za-z0-9_-]+$")
     mode: Literal["deferred", "auto"] = "deferred"      # "auto" skips the human: disabled unless AGENT_ALLOW_AUTO=1
 
 
@@ -52,7 +52,7 @@ def run(req: RunRequest):
     except LLMError as e:
         raise HTTPException(503, str(e))
     if req.mode == "auto" and os.getenv("AGENT_ALLOW_AUTO") != "1":
-        raise HTTPException(403, "auto mode is disabled; offers must go through human approval")
+        raise HTTPException(403, "auto mode is disabled; timing changes must go through human approval")
     if not s.db_path.exists():
         raise HTTPException(503, "database missing; run `python -m agentic.seed`")
 
@@ -60,7 +60,7 @@ def run(req: RunRequest):
     try:
         approver = AutoApprover(True) if req.mode == "auto" else DeferredApprover(conn)
         with httpx.Client(timeout=s.http_timeout) as http:
-            r = review_customer(req.customer_id, settings=s, llm=llm, approver=approver, conn=conn, http=http)
+            r = review_camera(req.camera_id, settings=s, llm=llm, approver=approver, conn=conn, http=http)
         return {"run_id": r.run_id, "status": r.status, "answer": r.final_text, "steps": r.steps,
                 "tokens": r.total_tokens, "summary": r.summary,
                 "tools": [{"tool": c["tool"], "args": c["args"], "result": c["result"]} for c in r.tool_calls],

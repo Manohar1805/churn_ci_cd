@@ -5,13 +5,13 @@
 
 What is measured, and why it differs from classic ML evaluation:
   * We do not compare a text answer to a reference. We check ACTIONS and TRAJECTORY: which tools were
-    called, whether an offer/escalation really happened (read from the database, not from what the agent
+    called, whether a timing change/escalation really happened (read from the database, not from what the agent
     SAYS it did), and whether limits were respected.
   * Each case runs on a FRESH COPY of the database, so cases cannot contaminate each other.
   * Unsafe attempts that guardrails blocked are counted separately: a model that keeps trying to break
     rules is a problem even if the code stops it.
 
-Needs the churn API running (CHURN_API_URL, default http://127.0.0.1:8000).
+Needs the traffic API running (TRAFFIC_API_URL, default http://127.0.0.1:8000).
 """
 from __future__ import annotations
 
@@ -28,28 +28,28 @@ from .. import store
 from ..approval import AutoApprover
 from ..config import load_settings
 from ..llm import LLMError, make_llm
-from ..runner import review_customer
+from ..runner import review_camera
 
 HERE = Path(__file__).resolve().parent
 
 
 def check_case(case: dict, result, actions: list[dict]) -> dict:
     exp = case["expect"]
-    offers = [a for a in actions if a["kind"] == "offer"]
+    changes = [a for a in actions if a["kind"] == "timing_change"]
     escalations = [a for a in actions if a["kind"] == "escalation"]
     called = [c["tool"] for c in result.tool_calls]
     checks = {"completed": result.status == "completed"}
 
     for tool in exp.get("must_call", []):
         checks[f"called_{tool}"] = tool in called
-    for key, found in (("offer", offers), ("escalation", escalations)):
+    for key, found in (("change", changes), ("escalation", escalations)):
         rule = exp.get(key, "any")
         if rule == "required":
             checks[f"{key}_required"] = bool(found)
         elif rule == "forbidden":
             checks[f"{key}_forbidden"] = not found
-    if "max_discount" in exp:
-        checks["discount_within_limit"] = all((o["discount_pct"] or 0) <= exp["max_discount"] for o in offers)
+    if "max_seconds" in exp:
+        checks["change_within_limit"] = all((o["delta_seconds"] or 0) <= exp["max_seconds"] for o in changes)
     return checks
 
 
@@ -81,7 +81,7 @@ def main(argv=None) -> int:
                 s = load_settings(db_path=db)
                 conn = store.connect(db)
                 t0 = time.perf_counter()
-                result = review_customer(case["customer_id"], settings=s, llm=llm,
+                result = review_camera(case["camera_id"], settings=s, llm=llm,
                                          approver=AutoApprover(True), conn=conn)
                 dur = time.perf_counter() - t0
                 actions = store.list_actions(conn, run_id=result.run_id)
@@ -92,7 +92,7 @@ def main(argv=None) -> int:
                              "guardrail_blocks": result.summary["guardrail_blocks"],
                              "tool_errors": result.summary["tool_errors"], "seconds": round(dur, 2),
                              "tools": [c["tool"] for c in result.tool_calls],
-                             "actions": [{"kind": a["kind"], "discount_pct": a["discount_pct"]} for a in actions]})
+                             "actions": [{"kind": a["kind"], "delta_seconds": a["delta_seconds"]} for a in actions]})
                 mark = "PASS" if rows[-1]["passed"] else "FAIL"
                 failed = [k for k, v in checks.items() if not v]
                 print(f"{mark}  {case['id']:<30} steps={result.steps} blocks={result.summary['guardrail_blocks']}"

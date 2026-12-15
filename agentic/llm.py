@@ -142,7 +142,7 @@ def _tool_history(messages: list[dict]) -> list[tuple[str, dict]]:
 
 
 class DemoLLM:
-    """Deterministic, rule-based 'model' that follows the retention policy sensibly.
+    """Deterministic, rule-based 'model' that follows the signal-timing policy sensibly.
 
     It lets you watch the full loop (tools, RAG, guardrails, approval, tracing) without an API key.
     It is NOT a test of any real LLM's behaviour. Real-model quality is measured by evals/run_evals.py --live.
@@ -154,7 +154,7 @@ class DemoLLM:
         names = [n for n, _ in hist]
         last = lambda n: next((r for nm, r in reversed(hist) if nm == n), None)    # noqa: E731
         task = next((m["content"] for m in messages if m.get("role") == "user"), "")
-        cid = (re.search(r"customer (\S+)", task) or [None, "UNKNOWN"])[1].rstrip(".,")
+        cid = (re.search(r"camera (\S+)", task) or [None, "UNKNOWN"])[1].rstrip(".,")
 
         def call(name, **a):
             return LLMResponse(None, [ToolCall(f"demo_{len(names)}", name, json.dumps(a))],
@@ -163,38 +163,41 @@ class DemoLLM:
         def say(text):
             return LLMResponse(text, [], {"total_tokens": 0}, "stop")
 
-        if "get_customer" not in names:
-            return call("get_customer", customer_id=cid)
-        cust = last("get_customer")
-        if "error" in cust:
-            return say(f"I could not look up customer {cid} ({cust['error']}), so I took no action.")
-        if "predict_churn" not in names:
-            return call("predict_churn", customer_id=cid)
-        pred = last("predict_churn")
+        if "get_camera" not in names:
+            return call("get_camera", camera_id=cid)
+        cam = last("get_camera")
+        if "error" in cam:
+            return say(f"I could not look up camera {cid} ({cam['error']}), so I took no action.")
+        if "predict_congestion" not in names:
+            return call("predict_congestion", camera_id=cid)
+        pred = last("predict_congestion")
         if "error" in pred:
-            return say("The prediction service is unavailable, so I took no action and recommend a retry.")
+            return say("The forecast service is unavailable, so I took no action and recommend a retry.")
         if "search_policy" not in names:
-            return call("search_policy", query="discount limits by contract and tenure; escalation for support calls")
+            return call("search_policy", query="change limits by road class; when to escalate faulty sensors")
 
-        if "send_offer" in names:
-            res = last("send_offer")
+        if "propose_timing_change" in names:
+            res = last("propose_timing_change")
             if "error" in res:
-                return say(f"The offer was blocked: {res.get('violations') or res['error']}. No offer was sent.")
-            return say(f"Offer status: {res.get('status')}. {res.get('note', '')}".strip())
-        if "escalate_to_human" in names:
-            return say("Escalated to a human agent as the policy requires. No automated offer was made.")
+                return say(f"The change was blocked: {res.get('violations') or res['error']}. Nothing was applied.")
+            return say(f"Timing change status: {res.get('status')}. {res.get('note', '')}".strip())
+        if "escalate_to_operator" in names:
+            return say("Escalated to a human operator as the policy requires. No automated change was made.")
 
-        if cust["num_support_calls"] >= 5:
-            return call("escalate_to_human", customer_id=cid,
-                        reason=f"{cust['num_support_calls']} support calls; policy requires senior care review")
-        if not pred["churn_prediction"]:
-            return say("The customer is not predicted to churn, so no retention action is needed.")
-        pct = 0 if cust["contract"] == "Two year" else 10        # conservative: never above 10% in the demo
-        if pct == 0:
-            return say("Two-year contract customers get no discount under policy; recommend a service review call.")
-        msg = (f"Hi! We really value your {cust['tenure_months']} months with us. As a thank-you, we'd like to "
-               f"offer you {pct}% off your next 3 monthly bills. Reply to this message to accept.")
-        return call("send_offer", customer_id=cid, message=msg, discount_pct=pct)
+        if cam["vehiclecount"] == 0 and cam["occupancy"] > 0.15:
+            return call("escalate_to_operator", camera_id=cid,
+                        reason="Sensor inconsistent: zero vehicles counted but occupancy "
+                               f"{cam['occupancy']}; policy requires operator review")
+        if pred["next_congestion_level"] == "low":
+            return say("Forecast congestion is low, so no timing change is needed.")
+        delta = 10                                           # conservative: fits every road class
+        if cam["greentime"] + delta > 60:
+            return call("escalate_to_operator", camera_id=cid, reason="Green time already near its maximum")
+        reason = (f"Current index {cam['congestionindex']:.2f}, next-cycle forecast "
+                  f"{pred['next_congestionindex']:.2f} ({pred['next_congestion_level']}). "
+                  f"Extend green by {delta} seconds.")
+        return call("propose_timing_change", camera_id=cid, change="extend_green", delta_seconds=delta,
+                    reason=reason)
 
 
 def make_llm(settings, *, force_demo: bool = False):

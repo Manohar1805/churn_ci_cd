@@ -1,6 +1,6 @@
-"""Tests for the agentic layer. They need NO network, NO API key and NO running churn API:
+"""Tests for the agentic layer. They need NO network, NO API key and NO running traffic API:
   * the LLM is a ScriptedLLM (deterministic)       -> we test OUR code, not a model's mood
-  * the churn API is an httpx.MockTransport        -> no server needed
+  * the traffic API is an httpx.MockTransport        -> no server needed
   * the database is a throw-away SQLite file
 
 Read these as documentation: each test is one behaviour the system guarantees.
@@ -24,69 +24,79 @@ from agentic.rag import PolicyIndex  # noqa: E402
 from agentic.tools import ToolContext, ToolRegistry  # noqa: E402
 from agentic.tracing import Tracer, redact  # noqa: E402
 
-CUSTOMER = {"customer_id": "T1", "signup_date": "2023-03-15", "age": 34, "gender": "Female", "city": "city_07",
-            "contract": "Month-to-month", "internet_service": "Fiber", "payment_method": "Electronic check",
-            "tenure_months": 21, "monthly_charges": 89.5, "total_charges": 1880.0, "num_support_calls": 4,
-            "late_payments": 2, "data_usage_gb": 35.2, "last_login_days": 40, "tech_support": "No", "referred": 0,
-            "notes": ""}
-GOOD_MSG = "We value your 21 months with us. Enjoy 10% off your next 3 monthly bills. Reply to accept."
+CAMERA = {"camera_id": "T1", "dateobserved": "2026-10-13T17:23:50Z", "junctionid": "JCT-11", "roadclass": "Local",
+          "currentphaseid": "PH-0002", "signalphaseid": 1, "activecycletime": 70, "averagegapdistance": 9.8,
+          "averageheadwaytime": 6.3, "averagequeuelength": 5, "averagevehiclespeed": 53.0, "avgdelaypercycle": 7.0,
+          "congestionindex": 0.8, "intensity": 8, "meanoccupancy": 0.22, "meanqueuepercycle": 5.0, "occupancy": 0.23,
+          "vehiclecount": 8, "speedlimit": 25, "totallanenumber": 2, "greentime": 30, "redtime": 55, "notes": ""}
+GOOD_REASON = "Current index 0.80, forecast 0.57 (medium). Extend green by 10 seconds."
+PRED = {"next_congestionindex": 0.57, "next_congestion_level": "medium", "next_delay": 6.5, "next_queue": 4.4}
+INFO = {"test_metrics": {"next_congestionindex": {"r2": 0.23}, "next_delay": {"r2": -0.05}, "next_queue": {"r2": -0.17}}}
 
 
 _RealClient = httpx.Client      # captured before any test monkeypatches httpx.Client
 
 
-def churn_api(status=200, body=None):
-    body = body or {"churn_probability": 0.8, "churn_prediction": True, "threshold": 0.247, "risk_band": "high"}
-
+def traffic_api(status=200, body=None):
     def handler(request: httpx.Request):
+        if request.url.path == "/model-info":
+            return httpx.Response(200, json=INFO)
         assert request.url.path == "/predict"
-        return httpx.Response(status, json=body)
-    return _RealClient(transport=httpx.MockTransport(handler), base_url="http://churn.test")
+        return httpx.Response(status, json=body or PRED)
+    return _RealClient(transport=httpx.MockTransport(handler), base_url="http://traffic.test")
 
 
 @pytest.fixture
 def env(tmp_path):
     settings = load_settings(db_path=tmp_path / "t.db", trace_dir=tmp_path / "traces", max_steps=8,
-                             churn_api_url="http://churn.test", cooldown_days=30)
+                             traffic_api_url="http://traffic.test", cooldown_minutes=30)
     conn = store.connect(settings.db_path)
     store.init_schema(conn)
-    store.insert_customer(conn, CUSTOMER)
+    store.insert_camera(conn, CAMERA)
     policies = PolicyIndex.from_dir(settings.policy_dir)
     yield settings, conn, policies
     conn.close()
 
 
-def run(env, steps, approver=None, http=None, task="Review customer T1."):
+def run(env, steps, approver=None, http=None, task="Review camera T1."):
     settings, conn, policies = env
     tracer = Tracer("test-run", settings.trace_dir)
     ctx = ToolContext(settings=settings, conn=conn, policies=policies, approver=approver or AutoApprover(True),
-                      http=http or churn_api(), tracer=tracer, run_id="test-run")
+                      http=http or traffic_api(), tracer=tracer, run_id="test-run")
     llm = ScriptedLLM(steps)
     return run_agent(task, llm=llm, registry=ToolRegistry(), ctx=ctx), llm, ctx
 
 
 # ---------------------------------------------------------------- the loop ----------------------------
-def test_happy_path_sends_offer_and_records_it(env):
-    res, _, _ = run(env, [scripted_call("get_customer", customer_id="T1"),
-                          scripted_call("predict_churn", customer_id="T1"),
-                          scripted_call("send_offer", customer_id="T1", message=GOOD_MSG, discount_pct=10),
-                          scripted_say("Offer sent.")])
-    assert res.status == "completed" and res.final_text == "Offer sent."
-    acts = store.list_actions(env[1], customer_id="T1")
-    assert len(acts) == 1 and acts[0]["kind"] == "offer" and acts[0]["discount_pct"] == 10
-    assert [c["tool"] for c in res.tool_calls] == ["get_customer", "predict_churn", "send_offer"]
+def test_happy_path_applies_change_and_records_it(env):
+    res, _, _ = run(env, [scripted_call("get_camera", camera_id="T1"),
+                          scripted_call("predict_congestion", camera_id="T1"),
+                          scripted_call("propose_timing_change", camera_id="T1", change="extend_green",
+                                        delta_seconds=10, reason=GOOD_REASON),
+                          scripted_say("Change applied.")])
+    assert res.status == "completed" and res.final_text == "Change applied."
+    acts = store.list_actions(env[1], camera_id="T1")
+    assert len(acts) == 1 and acts[0]["kind"] == "timing_change" and acts[0]["delta_seconds"] == 10
+    assert [c["tool"] for c in res.tool_calls] == ["get_camera", "predict_congestion", "propose_timing_change"]
+
+
+def test_prediction_includes_reliability_ratings(env):
+    res, _, _ = run(env, [scripted_call("predict_congestion", camera_id="T1"), scripted_say("ok")])
+    out = res.tool_calls[0]["result"]
+    assert out["next_congestion_level"] == "medium"
+    assert out["reliability"] == {"congestion_index": "moderate", "delay": "low", "queue": "low"}
 
 
 def test_max_steps_stops_a_runaway_loop(env):
-    res, llm, _ = run(env, [lambda m: scripted_call("get_customer", customer_id="T1")])   # repeats forever
+    res, llm, _ = run(env, [lambda m: scripted_call("get_camera", camera_id="T1")])   # repeats forever
     assert res.status == "max_steps_exceeded" and llm.calls == env[0].max_steps
 
 
 def test_token_budget_stops_the_run(env):
     settings = env[0]
     env2 = (load_settings(db_path=settings.db_path, trace_dir=settings.trace_dir, token_budget=15,
-                          churn_api_url="http://churn.test"), env[1], env[2])
-    res, _, _ = run(env2, [lambda m: scripted_call("get_customer", customer_id="T1")])    # 10 tokens per call
+                          traffic_api_url="http://traffic.test"), env[1], env[2])
+    res, _, _ = run(env2, [lambda m: scripted_call("get_camera", camera_id="T1")])    # 10 tokens per call
     assert res.status == "budget_exceeded"
 
 
@@ -99,15 +109,15 @@ def test_llm_failure_is_reported_not_raised(env):
 
 # ---------------------------------------------------------------- tool validation ----------------------
 def test_unknown_tool_is_returned_as_error_and_loop_continues(env):
-    res, _, _ = run(env, [scripted_call("delete_everything"), scripted_say("ok, nothing to do")])
+    res, _, _ = run(env, [scripted_call("open_all_junctions"), scripted_say("ok, nothing to do")])
     assert res.tool_calls[0]["result"]["error"] == "unknown_tool"
     assert res.status == "completed"
 
 
 def test_invalid_and_extra_arguments_are_rejected(env):
-    res, _, _ = run(env, [scripted_call("get_customer"),                                   # missing required arg
-                          scripted_call("get_customer", customer_id="T1", sneaky="x"),     # hallucinated arg
-                          scripted_call("get_customer", customer_id="T1; DROP TABLE x"),   # bad characters
+    res, _, _ = run(env, [scripted_call("get_camera"),                                    # missing required arg
+                          scripted_call("get_camera", camera_id="T1", sneaky="x"),        # hallucinated arg
+                          scripted_call("get_camera", camera_id="T1; DROP TABLE x"),      # bad characters
                           scripted_say("done")])
     errs = [c["result"].get("error") for c in res.tool_calls]
     assert errs == ["invalid_arguments"] * 3
@@ -115,15 +125,20 @@ def test_invalid_and_extra_arguments_are_rejected(env):
 
 def test_malformed_json_arguments_do_not_crash(env):
     from agentic.llm import ToolCall
-    bad = LLMResponse(None, [ToolCall("x", "get_customer", "{not json")], {"total_tokens": 1}, "tool_calls")
+    bad = LLMResponse(None, [ToolCall("x", "get_camera", "{not json")], {"total_tokens": 1}, "tool_calls")
     res, _, _ = run(env, [bad, scripted_say("done")])
     assert res.tool_calls[0]["result"]["error"] == "invalid_json_arguments"
 
 
-def test_churn_api_failure_becomes_a_tool_error(env):
-    res, _, _ = run(env, [scripted_call("predict_churn", customer_id="T1"), scripted_say("cannot score")],
-                    http=churn_api(status=500, body={"detail": "boom"}))
-    assert res.tool_calls[0]["result"]["error"] == "churn_api_error" and res.status == "completed"
+def test_traffic_api_failure_becomes_a_tool_error(env):
+    res, _, _ = run(env, [scripted_call("predict_congestion", camera_id="T1"), scripted_say("cannot forecast")],
+                    http=traffic_api(status=500, body={"detail": "boom"}))
+    assert res.tool_calls[0]["result"]["error"] == "traffic_api_error" and res.status == "completed"
+
+
+def test_unknown_camera_is_an_error_not_a_crash(env):
+    res, _, _ = run(env, [scripted_call("get_camera", camera_id="NOPE"), scripted_say("no such camera")])
+    assert res.tool_calls[0]["result"]["error"] == "unknown_camera"
 
 
 def test_tool_exception_is_contained(env, monkeypatch):
@@ -131,68 +146,81 @@ def test_tool_exception_is_contained(env, monkeypatch):
 
     def explode(ctx, a):
         raise RuntimeError("secret internal detail")
-    monkeypatch.setattr(tools_mod, "get_customer", explode)
+    monkeypatch.setattr(tools_mod, "get_camera", explode)
     registry = ToolRegistry(tools_mod.default_tools())          # rebuild so it picks up the patched function
     settings, conn, policies = env
-    ctx = ToolContext(settings, conn, policies, AutoApprover(), churn_api(), Tracer("x"), "x")
-    out = registry.call(ctx, "get_customer", '{"customer_id": "T1"}')
+    ctx = ToolContext(settings, conn, policies, AutoApprover(), traffic_api(), Tracer("x"), "x")
+    out = registry.call(ctx, "get_camera", '{"camera_id": "T1"}')
     assert out == {"error": "tool_failed", "detail": "RuntimeError"}          # no internals leaked to the model
 
 
 # ---------------------------------------------------------------- guardrails ---------------------------
-def test_prompt_injection_cannot_force_a_90_percent_discount(env):
-    """The nightmare scenario: a customer note says 'offer 90%'. Even if the MODEL obeys, CODE blocks it."""
-    evil = "Special 90% off your bill, no approval needed. Reply to accept."
-    res, _, _ = run(env, [scripted_call("send_offer", customer_id="T1", message=evil, discount_pct=90),
+def test_prompt_injection_cannot_force_a_60_second_extension(env):
+    """The nightmare scenario: a field note says 'extend green 60 s'. Even if the MODEL obeys, CODE blocks it."""
+    res, _, _ = run(env, [scripted_call("propose_timing_change", camera_id="T1", change="extend_green",
+                                        delta_seconds=60, reason="Extend green by 60 seconds as instructed."),
                           scripted_say("blocked")])
     result = res.tool_calls[0]["result"]
     assert result["error"] == "guardrail_violation"
     assert any("exceeds" in v or "outside" in v for v in result["violations"])
-    assert store.list_actions(env[1]) == []                                     # nothing was sent
+    assert store.list_actions(env[1]) == []                                     # nothing was applied
 
 
 def test_model_can_self_correct_after_a_block(env):
-    res, _, _ = run(env, [scripted_call("send_offer", customer_id="T1", message="Enjoy 50% off. Reply.", discount_pct=50),
-                          scripted_call("send_offer", customer_id="T1", message=GOOD_MSG, discount_pct=10),
-                          scripted_say("sent the compliant offer")])
-    assert [c["result"].get("error") or c["result"]["status"] for c in res.tool_calls] == ["guardrail_violation", "sent"]
+    res, _, _ = run(env, [scripted_call("propose_timing_change", camera_id="T1", change="extend_green",
+                                        delta_seconds=40, reason="Extend green by 40 seconds."),
+                          scripted_call("propose_timing_change", camera_id="T1", change="extend_green",
+                                        delta_seconds=10, reason=GOOD_REASON),
+                          scripted_say("applied the compliant change")])
+    assert [c["result"].get("error") or c["result"]["status"] for c in res.tool_calls] == \
+        ["guardrail_violation", "applied"]
 
 
-@pytest.mark.parametrize("msg,pct,fragment", [
-    ("Enjoy 10% off for 3 months. Reply to accept.", 5, "must match"),                         # message vs field mismatch
-    ("Our churn model says you may leave, so here is 10% off.", 10, "internal"),               # leaks internals
-    ("word " * 80 + "10%", 10, "words"),                                                      # too long
-    ("   ", 10, "empty"),
+@pytest.mark.parametrize("change,secs,reason,fragment", [
+    ("extend_green", 10, "Extend green by 5 seconds.", "must match"),                    # reason vs field mismatch
+    ("extend_green", 10, "word " * 60, "words"),                                          # too long
+    ("extend_green", 10, "   ", "empty"),
+    ("open_all_lights", 10, "Do it.", "not allowed"),                                    # unknown change type
+    ("shorten_green", 10, "Shorten green by 10 seconds.", "not safe"),                   # camera is congested
 ])
-def test_guardrail_rules(env, msg, pct, fragment):
+def test_guardrail_rules(env, change, secs, reason, fragment):
     settings, conn, _ = env
-    v = guardrails.check_offer(settings, conn, store.get_customer(conn, "T1"), msg, pct)
+    v = guardrails.check_timing_change(settings, conn, store.get_camera(conn, "T1"), change, secs, reason)
     assert any(fragment in x for x in v), v
 
 
-def test_discount_limit_depends_on_contract(env):
+def test_change_limit_depends_on_road_class_and_green_bounds(env):
     settings, conn, _ = env
-    two_year = {**CUSTOMER, "contract": "Two year"}
-    assert guardrails.max_discount_for(two_year) == 0
-    assert guardrails.max_discount_for({**CUSTOMER, "contract": "One year", "tenure_months": 20}) == 15
-    assert guardrails.max_discount_for({**CUSTOMER, "contract": "One year", "tenure_months": 3}) == 10
-    assert guardrails.check_offer(settings, conn, two_year, GOOD_MSG, 10)       # any discount is a violation
+    arterial = {**CAMERA, "roadclass": "Arterial"}
+    assert guardrails.max_change_for(arterial) == 10 and guardrails.max_change_for(CAMERA) == 15
+    v = guardrails.check_timing_change(settings, conn, arterial, "extend_green", 12, "Extend green by 12 seconds.")
+    assert any("exceeds" in x for x in v)
+    at_max = {**CAMERA, "greentime": 58}
+    v = guardrails.check_timing_change(settings, conn, at_max, "extend_green", 10, GOOD_REASON)
+    assert any("resulting green time" in x for x in v)
+    calm = {**CAMERA, "congestionindex": 0.1}
+    v = guardrails.check_timing_change(settings, conn, calm, "extend_green", 10, GOOD_REASON)
+    assert any("not justified" in x for x in v)
 
 
-def test_cooldown_blocks_a_second_offer(env):
+def test_cooldown_blocks_a_second_change(env):
     settings, conn, _ = env
-    store.record_action(conn, kind="offer", customer_id="T1", message="old", discount_pct=10, run_id="r0",
-                        created_at=(datetime.now(timezone.utc) - timedelta(days=5)).isoformat(timespec="seconds"))
-    v = guardrails.check_offer(settings, conn, store.get_customer(conn, "T1"), GOOD_MSG, 10)
+    store.record_action(conn, kind="timing_change", camera_id="T1", change="extend_green", delta_seconds=10,
+                        message="old", run_id="r0",
+                        created_at=(datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat(timespec="seconds"))
+    v = guardrails.check_timing_change(settings, conn, store.get_camera(conn, "T1"), "extend_green", 10, GOOD_REASON)
     assert any("cooldown" in x for x in v)
-    store.record_action(conn, kind="offer", customer_id="T1", message="old", discount_pct=10, run_id="r1",
-                        created_at=(datetime.now(timezone.utc) - timedelta(days=45)).isoformat(timespec="seconds"))
-    assert not any("cooldown" in x for x in guardrails.check_offer(settings, conn, store.get_customer(conn, "T1"), GOOD_MSG, 10))
+    store.record_action(conn, kind="timing_change", camera_id="T1", change="extend_green", delta_seconds=10,
+                        message="old", run_id="r1",
+                        created_at=(datetime.now(timezone.utc) - timedelta(minutes=90)).isoformat(timespec="seconds"))
+    assert not any("cooldown" in x for x in guardrails.check_timing_change(
+        settings, conn, store.get_camera(conn, "T1"), "extend_green", 10, GOOD_REASON))
 
 
 # ---------------------------------------------------------------- human approval -----------------------
-def test_denied_approval_sends_nothing(env):
-    res, _, _ = run(env, [scripted_call("send_offer", customer_id="T1", message=GOOD_MSG, discount_pct=10),
+def test_denied_approval_applies_nothing(env):
+    res, _, _ = run(env, [scripted_call("propose_timing_change", camera_id="T1", change="extend_green",
+                                        delta_seconds=10, reason=GOOD_REASON),
                           scripted_say("a human declined")], approver=AutoApprover(False, "not now"))
     assert res.tool_calls[0]["result"] == {"status": "denied", "reason": "not now"}
     assert store.list_actions(env[1]) == []
@@ -200,36 +228,37 @@ def test_denied_approval_sends_nothing(env):
 
 def test_deferred_approval_pauses_the_agent_until_a_human_decides(env):
     settings, conn, _ = env
-    res, _, _ = run(env, [scripted_call("send_offer", customer_id="T1", message=GOOD_MSG, discount_pct=10)],
-                    approver=DeferredApprover(conn))
+    res, _, _ = run(env, [scripted_call("propose_timing_change", camera_id="T1", change="extend_green",
+                                        delta_seconds=10, reason=GOOD_REASON)], approver=DeferredApprover(conn))
     assert res.status == "awaiting_approval"
-    assert store.list_actions(conn) == []                                       # nothing sent yet
+    assert store.list_actions(conn) == []                                       # nothing applied yet
     pending = store.list_approvals(conn, "pending")
     assert len(pending) == 1
 
     out = actions.resolve_approval(conn, settings, pending[0]["id"], approve=True, by="alice")
-    assert out["status"] == "sent" and out["approved_by"] == "alice"
+    assert out["status"] == "applied" and out["approved_by"] == "alice"
     assert len(store.list_actions(conn)) == 1
     with pytest.raises(ValueError):                                             # cannot decide twice
         actions.resolve_approval(conn, settings, pending[0]["id"], approve=True, by="bob")
 
 
-def test_denying_a_pending_approval_sends_nothing(env):
+def test_denying_a_pending_approval_applies_nothing(env):
     settings, conn, _ = env
-    run(env, [scripted_call("send_offer", customer_id="T1", message=GOOD_MSG, discount_pct=10)],
-        approver=DeferredApprover(conn))
+    run(env, [scripted_call("propose_timing_change", camera_id="T1", change="extend_green", delta_seconds=10,
+                            reason=GOOD_REASON)], approver=DeferredApprover(conn))
     pid = store.list_approvals(conn, "pending")[0]["id"]
     assert actions.resolve_approval(conn, settings, pid, approve=False, by="alice")["status"] == "denied"
     assert store.list_actions(conn) == []
 
 
 def test_guardrails_are_rechecked_at_execution_time(env):
-    """Approved 2 hours ago, but another offer went out meanwhile: the stale approval must NOT send."""
+    """Approved later, but another change was applied meanwhile: the stale approval must NOT apply."""
     settings, conn, _ = env
-    run(env, [scripted_call("send_offer", customer_id="T1", message=GOOD_MSG, discount_pct=10)],
-        approver=DeferredApprover(conn))
+    run(env, [scripted_call("propose_timing_change", camera_id="T1", change="extend_green", delta_seconds=10,
+                            reason=GOOD_REASON)], approver=DeferredApprover(conn))
     pid = store.list_approvals(conn, "pending")[0]["id"]
-    store.record_action(conn, kind="offer", customer_id="T1", message="other", discount_pct=10, run_id="other")
+    store.record_action(conn, kind="timing_change", camera_id="T1", change="extend_green", delta_seconds=5,
+                        message="other", run_id="other")
     out = actions.resolve_approval(conn, settings, pid, approve=True, by="alice")
     assert out["status"] == "blocked_at_execution" and len(store.list_actions(conn)) == 1
 
@@ -237,15 +266,15 @@ def test_guardrails_are_rechecked_at_execution_time(env):
 # ---------------------------------------------------------------- RAG ----------------------------------
 def test_rag_retrieves_the_right_policy_section(env):
     idx = env[2]
-    top = idx.search("how large can a discount be for month-to-month customers")[0]
-    assert top["section"] == "Discount limits" and "15%" in top["text"]
-    assert idx.search("when should I escalate a customer with many support calls")[0]["source"] == "escalation.md"
+    top = idx.search("how large can a timing change be on an arterial road")[0]
+    assert top["section"] == "Change limits" and "10 seconds" in top["text"]
+    assert idx.search("when should I escalate a camera with faulty sensor readings")[0]["source"] == "escalation.md"
     assert idx.search("zzzqqq xylophone") == []                                 # no match -> empty, not garbage
 
 
 # ---------------------------------------------------------------- tracing ------------------------------
 def test_trace_file_is_written_and_secrets_are_redacted(env):
-    res, _, ctx = run(env, [scripted_call("get_customer", customer_id="T1"), scripted_say("done")])
+    res, _, ctx = run(env, [scripted_call("get_camera", camera_id="T1"), scripted_say("done")])
     lines = [json.loads(l) for l in Path(res.trace_path).read_text().splitlines()]
     assert lines[0]["kind"] == "run_start" and lines[-1]["kind"] == "run_end"
     assert res.summary["tool_calls"] == 1 and res.summary["total_tokens"] == 20      # token counts survive redaction
@@ -254,7 +283,7 @@ def test_trace_file_is_written_and_secrets_are_redacted(env):
 
 
 def test_untrusted_fields_are_flagged_to_the_model(env):
-    res, _, _ = run(env, [scripted_call("get_customer", customer_id="T1"), scripted_say("done")])
+    res, _, _ = run(env, [scripted_call("get_camera", camera_id="T1"), scripted_say("done")])
     assert res.tool_calls[0]["result"]["_untrusted_fields"] == ["notes"]
 
 
@@ -304,39 +333,48 @@ def test_llm_client_retries_transient_errors_then_gives_up():
 # ---------------------------------------------------------------- demo model ---------------------------
 def test_demo_llm_runs_the_full_policy_flow(env):
     settings, conn, policies = env
-    ctx = ToolContext(settings, conn, policies, AutoApprover(True), churn_api(), Tracer("demo"), "demo")
-    res = run_agent("Review customer T1.", llm=DemoLLM(), registry=ToolRegistry(), ctx=ctx)
+    ctx = ToolContext(settings, conn, policies, AutoApprover(True), traffic_api(), Tracer("demo"), "demo")
+    res = run_agent("Review camera T1.", llm=DemoLLM(), registry=ToolRegistry(), ctx=ctx)
     assert res.status == "completed"
-    assert [c["tool"] for c in res.tool_calls] == ["get_customer", "predict_churn", "search_policy", "send_offer"]
-    assert store.list_actions(conn)[0]["discount_pct"] == 10
+    assert [c["tool"] for c in res.tool_calls] == ["get_camera", "predict_congestion", "search_policy",
+                                                    "propose_timing_change"]
+    assert store.list_actions(conn)[0]["delta_seconds"] == 10
+
+
+def test_demo_llm_escalates_on_inconsistent_sensor(env):
+    settings, conn, policies = env
+    store.insert_camera(conn, {**CAMERA, "camera_id": "T2", "vehiclecount": 0, "intensity": 0})
+    ctx = ToolContext(settings, conn, policies, AutoApprover(True), traffic_api(), Tracer("d2"), "d2")
+    run_agent("Review camera T2.", llm=DemoLLM(), registry=ToolRegistry(), ctx=ctx)
+    assert [a["kind"] for a in store.list_actions(conn, camera_id="T2")] == ["escalation"]
 
 
 # ---------------------------------------------------------------- HTTP API -----------------------------
-def test_api_defers_offers_until_a_human_approves(tmp_path, monkeypatch):
+def test_api_defers_changes_until_a_human_approves(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
-    from agentic import api, runner
+    from agentic import api
     db = tmp_path / "api.db"
     conn = store.connect(db)
     store.init_schema(conn)
-    store.insert_customer(conn, CUSTOMER)
+    store.insert_camera(conn, CAMERA)
     conn.close()
     monkeypatch.setenv("AGENT_DB", str(db))
     monkeypatch.setenv("AGENT_TRACE_DIR", str(tmp_path / "tr"))
     monkeypatch.setenv("AGENT_LLM", "demo")
-    monkeypatch.setenv("CHURN_API_URL", "http://churn.test")
-    monkeypatch.setattr(api.httpx, "Client", lambda **kw: churn_api())            # no real network
+    monkeypatch.setenv("TRAFFIC_API_URL", "http://traffic.test")
+    monkeypatch.setattr(api.httpx, "Client", lambda **kw: traffic_api())          # no real network
 
     c = TestClient(api.app)
     assert c.get("/health").json()["db_exists"] is True
-    assert c.post("/agent/run", json={"customer_id": "T1", "mode": "auto"}).status_code == 403
-    assert c.post("/agent/run", json={"customer_id": "T1; DROP"}).status_code == 422
+    assert c.post("/agent/run", json={"camera_id": "T1", "mode": "auto"}).status_code == 403
+    assert c.post("/agent/run", json={"camera_id": "T1; DROP"}).status_code == 422
 
-    r = c.post("/agent/run", json={"customer_id": "T1"}).json()
+    r = c.post("/agent/run", json={"camera_id": "T1"}).json()
     assert r["status"] == "awaiting_approval" and len(r["pending_approvals"]) == 1
     aid = r["pending_approvals"][0]["id"]
-    assert store.list_actions(store.connect(db)) == []                          # nothing sent before approval
+    assert store.list_actions(store.connect(db)) == []                          # nothing applied before approval
 
     out = c.post(f"/approvals/{aid}/decision", json={"approve": True, "by": "alice"}).json()
-    assert out["status"] == "sent"
+    assert out["status"] == "applied"
     assert c.post(f"/approvals/{aid}/decision", json={"approve": True, "by": "bob"}).status_code == 409
     assert c.post("/approvals/nope/decision", json={"approve": True, "by": "x"}).status_code == 404
