@@ -1,0 +1,4 @@
+# HTTPS front door. Only Caddy is exposed to the internet; the model API and the agent stay on the internal Docker network.
+{$N8N_DOMAIN} {
+    reverse_proxy n8n:5678
+}

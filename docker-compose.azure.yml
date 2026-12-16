@@ -1,0 +1,61 @@
+# Azure VM stack: model API + agent API + n8n + Caddy (HTTPS).
+#   on the VM:  cp .env.example .env  (fill it in)  &&  docker compose -f docker-compose.azure.yml up -d --build
+# Only Caddy (80/443) is published. traffic-api and agent-api are reachable by n8n over the internal network only,
+# because the agent API has no authentication and must never be public.
+# Secrets come from .env next to this file (never committed).
+# The Vercel deployment of the model API is independent and stays as it is.
+services:
+  traffic-api:                    # congestion forecast model (root Dockerfile)
+    build: .
+    restart: unless-stopped
+    expose: ["8000"]
+
+  agent-api:                      # agent: tools + RAG + guardrails + human approval
+    build:
+      context: .
+      dockerfile: agentic/Dockerfile
+    restart: unless-stopped
+    expose: ["8100"]
+    environment:
+      TRAFFIC_API_URL: http://traffic-api:8000
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-nvidia/nemotron-3.5-lightning-30b-a3b}
+      AGENT_LLM: ${AGENT_LLM:-demo}                 # "demo" = built-in rule-based model, no key needed
+    volumes:
+      - ./data:/data                                # agent.db lives here (seed it first, see DEPLOY_AZURE.md)
+      - ./agentic/traces:/srv/agentic/traces
+    depends_on:
+      traffic-api:
+        condition: service_healthy
+
+  n8n:
+    image: n8nio/n8n:latest
+    restart: unless-stopped
+    expose: ["5678"]
+    environment:
+      N8N_HOST: ${N8N_DOMAIN}
+      N8N_PROTOCOL: https
+      WEBHOOK_URL: https://${N8N_DOMAIN}/
+      N8N_PROXY_HOPS: "1"
+    volumes:
+      - n8n-data:/home/node/.n8n                    # keeps workflows + credentials across redeploys
+    depends_on:
+      - agent-api
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      N8N_DOMAIN: ${N8N_DOMAIN}
+    volumes:
+      - ./deploy/azure/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data                            # keeps the HTTPS certificate
+    depends_on:
+      - n8n
+
+volumes:
+  n8n-data:
+    external: true      # already exists on the VM; create with `docker volume create n8n-data` on a fresh one
+  caddy-data:
+    external: true
